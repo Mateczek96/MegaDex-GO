@@ -52,6 +52,12 @@ const MEGA_LEVEL_BONUS = {
   4: 'Lvl 4 (SUPER MAX) · Maksymalny bonus Candy, XL i XP'
 };
 
+const normalizeSearchValue = (val) =>
+  String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+
 const getSpriteUrls = (dexNumber, pokeapiId, isShiny) => {
   const candidates = [];
   if (isShiny) {
@@ -329,10 +335,9 @@ export default function App() {
   const [summaryMode, setSummaryMode] = useState('released');
   const [selectedCategories, setSelectedCategories] = useState([]);
   const [selectedTypes, setSelectedTypes] = useState([]);
-  const [levelFilter, setLevelFilter] = useState('ALL');
+  const [selectedLevels, setSelectedLevels] = useState([]);
   const [sortBy, setSortBy] = useState('DEX_ASC');
 
-  // Funkcja resetująca pozycję listy do góry
   const resetScrollToTop = () => {
     if (listContainerRef.current) {
       listContainerRef.current.scrollTop = 0;
@@ -425,6 +430,11 @@ export default function App() {
     resetScrollToTop();
   };
 
+  const toggleLevelFilter = (lvl) => {
+    setSelectedLevels((prev) => prev.includes(lvl) ? prev.filter((l) => l !== lvl) : [...prev, lvl]);
+    resetScrollToTop();
+  };
+
   const getProgress = (id) => {
     const p = userProgress[id];
     return { isHundo: Boolean(p?.isHundo), isShiny: Boolean(p?.isShiny), megaLevel: typeof p?.megaLevel === 'number' ? p.megaLevel : 0 };
@@ -500,18 +510,18 @@ export default function App() {
     };
   }, [fullPokemonList, summaryMode, userProgress]);
 
-const activeFiltersCount = useMemo(() => {
+  const activeFiltersCount = useMemo(() => {
     let count = 0;
     if (!showHundo) count += 1;
     if (!showShiny) count += 1;
     if (selectedCategories.length > 0) count += 1;
     if (selectedTypes.length > 0) count += 1;
-    if (levelFilter !== 'ALL') count += 1;
+    if (selectedLevels.length > 0) count += 1;
     return count;
-  }, [showHundo, showShiny, selectedCategories, selectedTypes, levelFilter]);
+  }, [showHundo, showShiny, selectedCategories, selectedTypes, selectedLevels]);
 
   const resetAllFilters = () => {
-    setShowHundo(true); setShowShiny(true); setShowReleased(true); setShowUnreleased(false); setSelectedCategories([]); setSelectedTypes([]); setLevelFilter('ALL'); setSortBy('DEX_ASC');
+    setShowHundo(true); setShowShiny(true); setShowReleased(true); setShowUnreleased(false); setSelectedCategories([]); setSelectedTypes([]); setSelectedLevels([]); setSortBy('DEX_ASC');
     resetScrollToTop();
   };
 
@@ -524,16 +534,23 @@ const activeFiltersCount = useMemo(() => {
 
       if (searchQuery.trim() !== '') {
         const q = searchQuery.toLowerCase().trim();
-        const matchName = poke.name.toLowerCase().includes(q);
-        const matchDex = String(poke.dexNumber).includes(q.replace('#', ''));
-        if (!matchName && !matchDex) return false;
+        const cleanQ = q.replace('#', '');
+        const normQ = normalizeSearchValue(q);
+        const matchName = poke.name.toLowerCase().includes(q) || normalizeSearchValue(poke.name).includes(normQ);
+        const matchDex = String(poke.dexNumber).includes(cleanQ);
+        const terms = Array.isArray(poke.searchTerms) ? poke.searchTerms : [];
+        const queryTokens = normQ.split(/\s+/).filter(Boolean);
+        const matchFamily =
+          (normQ && terms.some((t) => t.includes(normQ) || normQ.includes(t))) ||
+          queryTokens.some((tok) => terms.some((t) => t.includes(tok)));
+        if (!matchName && !matchDex && !matchFamily) return false;
       }
       const prog = getProgress(poke.id);
       if (!showHundo && prog.isHundo) return false;
       if (!showShiny && prog.isShiny) return false;
       if (selectedCategories.length > 0 && !selectedCategories.includes(poke.category)) return false;
       if (selectedTypes.length > 0 && !selectedTypes.every((t) => poke.types.includes(t))) return false;
-      if (levelFilter !== 'ALL' && prog.megaLevel !== Number(levelFilter)) return false;
+      if (selectedLevels.length > 0 && !selectedLevels.includes(prog.megaLevel)) return false;
       return true;
     }).sort((a, b) => {
       if (sortBy === 'NAME_ASC') return a.name.localeCompare(b.name);
@@ -545,7 +562,7 @@ const activeFiltersCount = useMemo(() => {
       if (a.dexNumber !== b.dexNumber) return a.dexNumber - b.dexNumber;
       return a.id.localeCompare(b.id);
     });
-  }, [fullPokemonList, searchQuery, showHundo, showShiny, showReleased, showUnreleased, selectedCategories, selectedTypes, levelFilter, sortBy, userProgress]);
+  }, [fullPokemonList, searchQuery, showHundo, showShiny, showReleased, showUnreleased, selectedCategories, selectedTypes, selectedLevels, sortBy, userProgress]);
 
   const getShineGradientClass = (type) => {
     switch (type) {
@@ -629,7 +646,7 @@ const activeFiltersCount = useMemo(() => {
                       type="text"
                       value={searchQuery}
                       onChange={(e) => { setSearchQuery(e.target.value); resetScrollToTop(); }}
-                      placeholder="Szukaj Mega ewolucji (nazwa lub #Dex)..."
+                      placeholder="Szukaj Mega ewolucji (nazwa, linia lub #Dex)..."
                       className="w-full bg-[#0f0f12] text-sm text-white placeholder-zinc-500 pl-10 pr-9 py-2.5 rounded-xl border border-zinc-700 focus:outline-none focus:border-[#dc2626] transition-colors"
                     />
                     {searchQuery && (
@@ -696,6 +713,11 @@ const activeFiltersCount = useMemo(() => {
                     <button key={tKey} onClick={() => toggleTypeFilter(tKey)} className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-zinc-800 text-white border border-zinc-600">
                       <span className="w-2 h-2 rounded-full" style={{ backgroundColor: TYPE_MAP[tKey]?.dot }} />
                       {TYPE_MAP[tKey]?.label} <X className="w-3 h-3" />
+                    </button>
+                  ))}
+                  {selectedLevels.map((lvl) => (
+                    <button key={`lvl-${lvl}`} onClick={() => toggleLevelFilter(lvl)} className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#dc2626]/20 text-red-200 border border-[#dc2626]/50">
+                      {lvl === 0 ? 'Lvl 0 (Brak)' : `Lvl ${lvl}`} <X className="w-3 h-3" />
                     </button>
                   ))}
                   <button onClick={resetAllFilters} className="text-[11px] text-zinc-400 hover:text-white underline ml-auto">Wyczyść</button>
@@ -929,7 +951,6 @@ const activeFiltersCount = useMemo(() => {
                 </div>
               </div>
 
-
               {/* Specjalne */}
               <section className="rounded-2xl p-4 bg-[#18181b] border border-zinc-800">
                 <h2 className="text-sm font-bold text-white mb-3">Specjalne</h2>
@@ -986,7 +1007,7 @@ const activeFiltersCount = useMemo(() => {
                         <div className={`h-full rounded-full ${t.bar} transition-all duration-500`} style={{ width: `${t.pct}%` }} />
                       </div>
                       <div className="flex items-center justify-between text-[10px] text-zinc-400">
-                        <span>Hundo: <strong className="text-zinc-200">{t.hundo}</strong></span>
+                        <span>Hundo: <strong className="text-zinc-200">{t.hundo}/{t.total}</strong></span>
                         <span>Shiny: <strong className="text-amber-400">{t.shiny}/{t.shinyTotal}</strong></span>
                       </div>
                     </button>
@@ -1041,7 +1062,6 @@ const activeFiltersCount = useMemo(() => {
           </div>
         )}
 
-
         {/* DOLNY PASEK NAWIGACJI */}
         <nav className="shrink-0 z-40 bg-[#141418] border-t border-zinc-800 px-3 pt-3 pb-6">
           <div className="grid grid-cols-2 gap-2.5 max-w-md mx-auto">
@@ -1072,7 +1092,6 @@ const activeFiltersCount = useMemo(() => {
             </button>
           </div>
         </nav>
-
 
         {/* WYSUWANY PANEL FILTRÓW I SORTOWANIA */}
         {isSheetMounted && (
@@ -1182,22 +1201,32 @@ const activeFiltersCount = useMemo(() => {
                   </div>
                 </div>
 
-                {/* Poziom Mega */}
+                {/* Poziom Mega (wielokrotny wybór) */}
                 <div>
-                  <label className="text-xs font-bold uppercase tracking-wider text-zinc-400 block mb-2">Poziom Mega ewolucji</label>
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="text-xs font-bold uppercase tracking-wider text-zinc-400">Poziom Mega ewolucji</label>
+                    {selectedLevels.length > 0 && (
+                      <button type="button" onClick={() => { setSelectedLevels([]); resetScrollToTop(); }} className="text-[11px] font-bold text-zinc-400 hover:text-white">
+                        Wyczyść ({selectedLevels.length})
+                      </button>
+                    )}
+                  </div>
                   <div className="grid grid-cols-3 gap-1.5">
                     {[
-                      { id: 'ALL', label: 'Wszystkie' },
-                      { id: '0', label: 'Poziom 0 (Brak)' },
-                      { id: '1', label: 'Poziom 1' },
-                      { id: '2', label: 'Poziom 2' },
-                      { id: '3', label: 'Poziom 3' },
-                      { id: '4', label: 'Poziom 4 (Super)' }
-                    ].map((lvl) => (
-                      <button key={lvl.id} type="button" onClick={() => { setLevelFilter(lvl.id); resetScrollToTop(); }} className={`py-2 px-2 rounded-xl text-xs font-bold border transition-colors ${levelFilter === lvl.id ? 'bg-[#dc2626] border-red-400 text-white' : 'bg-[#0f0f12] border-zinc-800 text-zinc-400'}`}>
-                        {lvl.label}
-                      </button>
-                    ))}
+                      { id: 0, label: 'Poziom 0 (Brak)' },
+                      { id: 1, label: 'Poziom 1' },
+                      { id: 2, label: 'Poziom 2' },
+                      { id: 3, label: 'Poziom 3' },
+                      { id: 4, label: 'Poziom 4 (Super)' }
+                    ].map((lvl) => {
+                      const isSelected = selectedLevels.includes(lvl.id);
+                      return (
+                        <button key={lvl.id} type="button" onClick={() => toggleLevelFilter(lvl.id)} className={`py-2 px-2 rounded-xl text-xs font-bold border transition-colors flex items-center justify-center gap-1 ${isSelected ? 'bg-[#dc2626] border-red-400 text-white' : 'bg-[#0f0f12] border-zinc-800 text-zinc-400'}`}>
+                          {isSelected && <Check className="w-3 h-3 stroke-[3] shrink-0" />}
+                          <span>{lvl.label}</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
